@@ -52,6 +52,21 @@ def generate_launch_description() -> LaunchDescription:
             description="Detection confidence threshold (-1.0 to use yaml)",
         ),
         DeclareLaunchArgument(
+            "backend",
+            default_value="",
+            description="Inference backend (empty to use detector.yaml)",
+        ),
+        DeclareLaunchArgument(
+            "lens_model",
+            default_value="",
+            description="fisheye or pinhole (empty to use geometry.yaml)",
+        ),
+        DeclareLaunchArgument(
+            "rectify_enabled",
+            default_value="false",
+            description="Turn rectification on, also when geometry.yaml has it off",
+        ),
+        DeclareLaunchArgument(
             "publish_annotated",
             default_value="true",
             description="Publish annotated images with bounding boxes",
@@ -74,6 +89,9 @@ def generate_launch_description() -> LaunchDescription:
                 "image_topic": LaunchConfiguration("image_topic"),
                 "model_path": LaunchConfiguration("model_path"),
                 "confidence_threshold": LaunchConfiguration("confidence_threshold"),
+                "backend": LaunchConfiguration("backend"),
+                "lens_model": LaunchConfiguration("lens_model"),
+                "rectify_enabled": LaunchConfiguration("rectify_enabled"),
                 "publish_annotated": LaunchConfiguration("publish_annotated"),
                 "use_sim_time": LaunchConfiguration("use_sim_time"),
             }

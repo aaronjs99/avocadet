@@ -263,18 +263,8 @@ class UnifiedDetectorNode(Node):
 
             start_time = time.time()
 
-            # Pipeline Decision
-            geo_config = self.config_loader.get("geometry")
-
-            detections = []
-
-            # 1. Rectification
-            if geo_config.get("lens_model") == "fisheye" and geo_config.get(
-                "rectify_enabled"
-            ):
-                cv_image = self.geometry_manager.rectify(cv_image)
-
-            # 2. Inference
+            # GeometryManager returns the image unchanged when rectification is off
+            cv_image = self.geometry_manager.rectify(cv_image)
             detections = self._detector.detect(cv_image)
 
             inference_time = time.time() - start_time
