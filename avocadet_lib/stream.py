@@ -345,8 +345,11 @@ class LivestreamProcessor:
                     # or if video ended.
                     if isinstance(self.cap, ThreadedVideoCapture):
                         if self.cap.isOpened():
-                            # Just wait a bit and retry
-                            time.sleep(0.01)
+                            # Just wait a bit and retry, keeping the window alive
+                            if not show_window:
+                                time.sleep(0.01)
+                            elif cv2.waitKey(10) & 0xFF == ord("q"):
+                                break
                             continue
 
                     # End of video or stream error

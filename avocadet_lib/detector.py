@@ -71,7 +71,10 @@ class UnifiedDetector:
         """
         if self.backend_type == "ultralytics":
             self.backend = UltralyticsBackend(
-                model_path, self.confidence_threshold, self.device
+                model_path,
+                self.confidence_threshold,
+                self.device,
+                input_size=self.config.get("detector", {}).get("input_size"),
             )
         elif self.backend_type == "onnx":
             self.backend = OnnxBackend(

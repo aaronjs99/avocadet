@@ -1,4 +1,4 @@
-from typing import List
+from typing import List, Optional, Sequence
 import numpy as np
 
 try:
@@ -11,9 +11,16 @@ from .base import BaseBackend, Detection
 
 class UltralyticsBackend(BaseBackend):
     def __init__(
-        self, model_path: str, confidence_threshold: float = 0.5, device: str = "auto"
+        self,
+        model_path: str,
+        confidence_threshold: float = 0.5,
+        device: str = "auto",
+        input_size: Optional[Sequence[int]] = None,
     ):
+        """input_size is (width, height); None keeps the model's own size."""
         super().__init__(model_path, confidence_threshold, device)
+        # Ultralytics takes (height, width)
+        self.predict_args = {"imgsz": (input_size[1], input_size[0])} if input_size else {}
         if YOLO is None:
             raise ImportError("ultralytics package is required for UltralyticsBackend")
 
@@ -25,7 +32,9 @@ class UltralyticsBackend(BaseBackend):
             raise RuntimeError(f"Failed to load YOLO model from {model_path}: {e}")
 
     def infer(self, frame: np.ndarray) -> List[Detection]:
-        results = self.model(frame, conf=self.confidence_threshold, verbose=False)
+        results = self.model(
+            frame, conf=self.confidence_threshold, verbose=False, **self.predict_args
+        )
 
         detections = []
         for result in results:

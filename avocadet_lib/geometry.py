@@ -36,8 +36,11 @@ class GeometryManager:
 
     def update_from_camera_info(self, camera_info) -> None:
         """Updates intrinsics/distortion from a ROS CameraInfo message."""
-        self.K = np.array(camera_info.k).reshape(3, 3)
-        self.D = np.array(camera_info.d)
+        K = np.array(camera_info.k).reshape(3, 3)
+        D = np.array(camera_info.d)
+        if np.array_equal(K, self.K) and np.array_equal(D, self.D):
+            return
+        self.K, self.D = K, D
 
         # Reset maps if geometry changes
         self._map1 = None
