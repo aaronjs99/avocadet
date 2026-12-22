@@ -85,6 +85,7 @@ class ThreadedVideoCapture:
             # small sleep to prevent CPU hogging if capture is fast,
             # but we want low latency so keep it minimal or 0.
             # time.sleep(0.001)
+        self.cap.release()
 
     def read(self):
         """Return the newest frame once; (False, None) until the next one arrives."""
@@ -95,10 +96,12 @@ class ThreadedVideoCapture:
             return self.ret, self.latest_frame
 
     def stop(self):
+        """Stop capturing. The capture thread releases the camera, so a stuck read cannot hang the caller."""
         self.running = False
         if self.thread:
-            self.thread.join()
-        self.cap.release()
+            self.thread.join(timeout=2.0)
+        else:
+            self.cap.release()
 
     def get(self, prop):
         return self.cap.get(prop)

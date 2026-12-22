@@ -38,8 +38,8 @@ def generate_launch_description() -> LaunchDescription:
         ),
         DeclareLaunchArgument(
             "image_topic",
-            default_value="/camera/image_raw",
-            description="Input camera image topic",
+            default_value="",
+            description="Input camera image topic (empty to use ros_topics.yaml)",
         ),
         DeclareLaunchArgument(
             "model_path",
@@ -85,7 +85,7 @@ def generate_launch_description() -> LaunchDescription:
     # Log launch configuration
     log_info = LogInfo(
         msg=[
-            "Launching Avocadet detector on topic: ",
+            "Launching Avocadet detector. Image topic override: ",
             LaunchConfiguration("image_topic"),
             " Config dir: ",
             LaunchConfiguration("config_dir"),
