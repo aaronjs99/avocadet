@@ -1,314 +1,387 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Avocadet ROS2 Detector Node
+Flower ROS2 Detector Node
 
-This module implements a ROS2 node for real-time avocado detection from
-camera image streams. It combines deep learning-based object detection
-with color analysis for ripeness classification and size estimation.
-
-Author: Aaron JS
-License: MIT
+This module implements a ROS2 node for real-time flower detection from
+camera image streams using a threaded architecture to minimize latency.
 """
 
 from __future__ import annotations
 
-import json
-import sys
-from pathlib import Path
+import os
+import threading
+import time
 from typing import Any, Dict, List, Optional
-
 import cv2
 import numpy as np
 import rclpy
 from cv_bridge import CvBridge
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy
-from sensor_msgs.msg import Image
-from std_msgs.msg import String
+from sensor_msgs.msg import Image, CameraInfo
+from avocadet.msg import (
+    FlowerDetection,
+    FlowerDetectionArray,
+    FruitDetection,
+    FruitDetectionArray,
+)
+from avocadet.msg import BoundingBox, Color
+
+from avocadet_lib import (
+    UnifiedDetector,
+    ColorAnalyzer,
+    SizeEstimator,
+    ConfigLoader,
+    GeometryManager,
+)
 
 
-from avocadet_lib import AvocadoDetector, ColorAnalyzer, SizeEstimator
-from avocadet_lib.detector import Detection
-
-
-class AvocadetDetectorNode(Node):
+class UnifiedDetectorNode(Node):
     """
-    ROS2 node for real-time avocado detection and analysis.
+    ROS2 node for real-time flower/fruit detection.
 
-    This node subscribes to camera image topics and publishes detection
-    results including bounding boxes, ripeness classification, size
-    estimation, and confidence scores.
-
-    Subscribed Topics:
-        - /camera/image_raw (sensor_msgs/Image): Input camera stream
-
-    Published Topics:
-        - /avocadet/detections (std_msgs/String): JSON-formatted detection results
-        - /avocadet/annotated_image (sensor_msgs/Image): Visualized output
-
-    Parameters:
-        - model_path (str): Path to custom YOLO model weights
-        - confidence_threshold (float): Minimum detection confidence [0.0-1.0]
-        - mode (str): Detection mode ['yolo', 'segment', 'hybrid']
-        - image_topic (str): Camera topic to subscribe to
-        - publish_annotated (bool): Whether to publish annotated images
+    Attributes:
+        pipeline_config (dict): The loaded configuration dictionary.
+        geometry_manager (GeometryManager): Handles geometric transformations (rectification).
+        detector (UnifiedDetector): The deep learning detector instance.
+        color_analyzer (ColorAnalyzer): Analyzes dominant colors of detections.
+        size_estimator (SizeEstimator): Estimates physical/relative size of detections.
     """
 
-    # Color scheme for ripeness visualization (BGR format)
     RIPENESS_COLORS = {
-        "unripe": (0, 255, 0),  # Green
-        "nearly_ripe": (0, 255, 255),  # Yellow
-        "ripe": (0, 165, 255),  # Orange
-        "overripe": (0, 0, 255),  # Red
+        "unripe": (0, 255, 0),
+        "nearly_ripe": (0, 255, 255),
+        "ripe": (0, 165, 255),
+        "overripe": (0, 0, 255),
     }
 
     def __init__(self) -> None:
-        """Initialize the detector node with parameters and publishers."""
-        super().__init__("avocadet_detector")
+        """Initialize the UnifiedDetectorNode."""
+        super().__init__("flower_detector")
 
-        # Declare ROS2 parameters with descriptors
+        # 1. Declare Parameters
         self._declare_parameters()
 
-        # Retrieve parameter values
-        self._model_path = self.get_parameter("model_path").value
-        self._confidence_threshold = self.get_parameter("confidence_threshold").value
-        self._mode = self.get_parameter("mode").value
-        self._image_topic = self.get_parameter("image_topic").value
-        self._publish_annotated = self.get_parameter("publish_annotated").value
+        # 2. Load Configuration
+        config_dir = self.get_parameter("config_dir").value
+        if not config_dir:
+            # Default to the installed package configuration
+            from ament_index_python.packages import get_package_share_directory
 
-        # Initialize detection components
-        self._initialize_detector()
+            config_dir = os.path.join(get_package_share_directory("avocadet"), "config")
 
-        # Initialize ROS2 communication
-        self._cv_bridge = CvBridge()
-        self._setup_publishers_and_subscribers()
+        self.get_logger().info(f"Loading configuration from: {config_dir}")
+        self.config_loader = ConfigLoader(config_dir)
 
-        # Frame dimensions (updated on first image)
-        self._frame_width: Optional[int] = None
-        self._frame_height: Optional[int] = None
+        # 3. Override Config with ROS Parameters
+        self._apply_ros_parameter_overrides()
 
-        self.get_logger().info(
-            f"Avocadet detector initialized | "
-            f"mode={self._mode}, confidence={self._confidence_threshold}"
+        # 4. Initialize Components
+        self.geometry_manager = GeometryManager(self.config_loader.get("geometry"))
+
+        det_config = self.config_loader.get("detector")
+        self.get_logger().info(f"Active Config: {det_config}")
+
+        self._detector = UnifiedDetector(
+            model_path=det_config.get("model_path"),
+            confidence_threshold=det_config.get("confidence_threshold", 0.5),
+            device=det_config.get("device", "auto"),
+            backend=det_config.get("backend", "ultralytics"),
+            config=self.config_loader.config,
         )
 
-    def _declare_parameters(self) -> None:
-        """Declare ROS2 parameters with default values."""
-        self.declare_parameter("model_path", "")
-        self.declare_parameter("confidence_threshold", 0.5)
-        self.declare_parameter("mode", "hybrid")
-        self.declare_parameter("image_topic", "/camera/image_raw")
-        self.declare_parameter("publish_annotated", True)
-
-    def _initialize_detector(self) -> None:
-        """Initialize the avocado detection pipeline components."""
-        model_path = self._model_path if self._model_path else None
-
-        self._detector = AvocadoDetector(
-            model_path=model_path,
-            confidence_threshold=self._confidence_threshold,
-            mode=self._mode,
-        )
         self._color_analyzer = ColorAnalyzer()
         self._size_estimator = SizeEstimator()
+        self._cv_bridge = CvBridge()
 
-        self.get_logger().debug("Detection pipeline initialized")
+        # 5. Topic Setup
+        self._setup_publishers_and_subscribers()
+
+        # 6. Threading & State
+        self._latest_msg: Optional[Image] = None
+        self._latest_msg_lock = threading.Lock()
+        self._new_msg_event = threading.Event()
+        self._stop_event = threading.Event()
+
+        self._frame_width: Optional[int] = None
+        self._frame_height: Optional[int] = None
+        self._last_annotated_time = 0.0
+
+        # Latency Stats
+        self.runtime_config = self.config_loader.get("runtime")
+        self.max_latency = (
+            self.runtime_config.get("max_end_to_end_latency_ms", 100) / 1000.0
+        )
+        self.drop_frames = self.runtime_config.get("drop_frames", True)
+
+        # Start Worker
+        self._worker_thread = threading.Thread(target=self._worker_loop, daemon=True)
+        self._worker_thread.start()
+
+        self.get_logger().info("Detector node initialized and started.")
+
+    def _declare_parameters(self) -> None:
+        """Declare ROS parameters."""
+        self.declare_parameter("config_dir", "")
+        self.declare_parameter("model_path", "")
+        self.declare_parameter("image_topic", "")
+        self.declare_parameter("confidence_threshold", -1.0)  # -1 means use config
+        self.declare_parameter("backend", "")
+        self.declare_parameter("lens_model", "")
+        self.declare_parameter("rectify_enabled", False)
+        self.declare_parameter("tiling_enabled", False)
+        self.declare_parameter("publish_annotated", True)
+
+    def _apply_ros_parameter_overrides(self) -> None:
+        """Override configuration with ROS parameters if set."""
+
+        def override(
+            section: str, key: str, param_name: str, cast_type: type = None
+        ) -> None:
+            val = self.get_parameter(param_name).value
+            if val and (val != "" and val != -1.0):
+                if cast_type:
+                    val = cast_type(val)
+                self.config_loader.update(section, key, val)
+                self.get_logger().info(f"Overriding {section}.{key} with {val}")
+
+        override("detector", "model_path", "model_path")
+        override("detector", "confidence_threshold", "confidence_threshold")
+        override("detector", "backend", "backend")
+        override("geometry", "lens_model", "lens_model")
+
+        if self.get_parameter("rectify_enabled").value:
+            self.config_loader.update("geometry", "rectify_enabled", True)
+
+        if self.get_parameter("tiling_enabled").value:
+            self.config_loader.update("tiling", "tiling_enabled", True)
+        if self.config_loader.get("tiling", "tiling_enabled"):
+            raise NotImplementedError(
+                "Tiled inference is not implemented yet. Set tiling_enabled to false."
+            )
+
+        # Update topic config if provided
+        img_topic = self.get_parameter("image_topic").value
+        if img_topic:
+            subscribe = dict(self.config_loader.get("ros_topics").get("subscribe", {}))
+            subscribe["image"] = img_topic
+            self.config_loader.update("ros_topics", "subscribe", subscribe)
 
     def _setup_publishers_and_subscribers(self) -> None:
-        """Configure ROS2 publishers and subscribers."""
-        # QoS profile for sensor data
+        """Initialize ROS publishers and subscribers."""
+        topics = self.config_loader.get("ros_topics")
+
+        # Subscribers
         sensor_qos = QoSProfile(
             reliability=ReliabilityPolicy.BEST_EFFORT,
             history=HistoryPolicy.KEEP_LAST,
-            depth=10,
+            depth=1,
+        )
+        self.create_subscription(
+            Image, topics["subscribe"]["image"], self._image_callback, sensor_qos
+        )
+        self.create_subscription(
+            CameraInfo,
+            topics["subscribe"].get("camera_info", "/camera/camera_info"),
+            self._camera_info_callback,
+            sensor_qos,
         )
 
-        # Subscribe to camera images
-        self._image_subscription = self.create_subscription(
-            Image, self._image_topic, self._image_callback, sensor_qos
+        # Publishers
+        self._flower_publisher = self.create_publisher(
+            FlowerDetectionArray, topics["publish"]["flower_detections"], 10
+        )
+        self._fruit_publisher = self.create_publisher(
+            FruitDetectionArray, topics["publish"]["fruit_detections"], 10
         )
 
-        # Publisher for detection results (JSON format)
-        self._detection_publisher = self.create_publisher(
-            String, "/avocadet/detections", 10
-        )
+        # Use ROS parameter for publishing switch, fallback to True
+        self._publish_annotated_flag = self.get_parameter("publish_annotated").value
 
-        # Publisher for annotated images (optional)
-        if self._publish_annotated:
+        if self._publish_annotated_flag:
             self._annotated_publisher = self.create_publisher(
-                Image, "/avocadet/annotated_image", 10
+                Image, topics["publish"]["annotated_image"], 10
             )
 
-        self.get_logger().info(f"Subscribed to: {self._image_topic}")
+    def _camera_info_callback(self, msg: CameraInfo) -> None:
+        """
+        Handle incoming CameraInfo messages.
+
+        Args:
+            msg: The CameraInfo message.
+        """
+        geo_config = self.config_loader.get("geometry")
+        if geo_config.get("calibration_source") == "camera_info":
+            self.geometry_manager.update_from_camera_info(msg)
 
     def _image_callback(self, msg: Image) -> None:
         """
-        Process incoming camera images and publish detection results.
+        Handle incoming Image messages.
+
+        This callback merely updates the latest available image for the worker thread
+        to consume, ensuring we don't block the ROS executor.
 
         Args:
-            msg: ROS2 Image message from camera
+            msg: The Image message.
         """
+        with self._latest_msg_lock:
+            self._latest_msg = msg
+        self._new_msg_event.set()
+
+    def _worker_loop(self) -> None:
+        while rclpy.ok() and not self._stop_event.is_set():
+            if not self._new_msg_event.wait(timeout=0.1):
+                continue
+            self._new_msg_event.clear()
+
+            with self._latest_msg_lock:
+                if self._latest_msg is None:
+                    continue
+                msg = self._latest_msg
+
+            # Latency check
+            now = self.get_clock().now().nanoseconds / 1e9
+            msg_time = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+            latency = now - msg_time
+
+            if self.drop_frames and latency > self.max_latency:
+                # Drop frame
+                continue
+
+            self._process_image(msg)
+
+    def _process_image(self, msg: Image) -> None:
         try:
-            # Convert ROS Image to OpenCV format
             cv_image = self._cv_bridge.imgmsg_to_cv2(msg, desired_encoding="bgr8")
+            h, w = cv_image.shape[:2]
 
-            # Update frame dimensions
-            self._update_frame_dimensions(cv_image)
+            if self._frame_width != w or self._frame_height != h:
+                self._frame_width = w
+                self._frame_height = h
+                self._size_estimator.update_frame_size(w, h)
 
-            # Run detection
+            start_time = time.time()
+
+            # GeometryManager returns the image unchanged when rectification is off
+            cv_image = self.geometry_manager.rectify(cv_image)
             detections = self._detector.detect(cv_image)
 
-            # Analyze each detection
-            analyzed_results = self._analyze_detections(cv_image, detections)
+            inference_time = time.time() - start_time
 
-            # Publish detection results
-            self._publish_detections(analyzed_results, msg.header)
-
-            # Publish annotated image if enabled
-            if self._publish_annotated and detections:
-                self._publish_annotated_image(cv_image, analyzed_results, msg.header)
+            # Post-process and Publish
+            self._publish_results(msg.header, detections, cv_image)
 
         except Exception as e:
-            self.get_logger().error(
-                f"Error processing image: {e}", throttle_duration_sec=1.0
+            self.get_logger().error(f"Error in processing loop: {e}")
+
+    def _publish_results(self, header, detections, cv_image):
+        flower_array = FlowerDetectionArray()
+        flower_array.header = header
+        fruit_array = FruitDetectionArray()
+        fruit_array.header = header
+
+        analyzed_results = []
+        FRUIT_CLASSES = {"apple", "orange", "banana", "avocado"}
+
+        for det in detections:
+            # Basic analysis (can be optimized)
+            color, _, ripeness = self._color_analyzer.analyze(cv_image, det.bbox)
+            size_cat, rel_size = self._size_estimator.estimate(det.bbox)
+
+            is_fruit = (
+                det.class_name.lower() in FRUIT_CLASSES
+                or "fruit" in det.class_name.lower()
             )
 
-    def _update_frame_dimensions(self, frame: np.ndarray) -> None:
-        """Update frame dimensions for size estimation."""
-        height, width = frame.shape[:2]
+            if is_fruit:
+                det_msg = FruitDetection()
+                det_msg.ripeness = ripeness.value
+                det_msg.quality = 0.5
+            else:
+                det_msg = FlowerDetection()
+                det_msg.sex = "unknown"
+                det_msg.quality = 0.5
 
-        if self._frame_width != width or self._frame_height != height:
-            self._frame_width = width
-            self._frame_height = height
-            self._size_estimator.update_frame_size(width, height)
+            det_msg.confidence = float(det.confidence)
+            det_msg.size_category = size_cat.value
+            det_msg.relative_size = float(rel_size)
 
-    def _analyze_detections(
-        self, frame: np.ndarray, detections: List[Detection]
-    ) -> List[Dict[str, Any]]:
-        """
-        Analyze each detection for ripeness and size.
+            det_msg.bbox = BoundingBox()
+            det_msg.bbox.x = float(det.bbox[0])
+            det_msg.bbox.y = float(det.bbox[1])
+            det_msg.bbox.width = float(det.width)
+            det_msg.bbox.height = float(det.height)
 
-        Args:
-            frame: Input image frame
-            detections: List of Detection objects
+            det_msg.dominant_color = Color()
+            det_msg.dominant_color.r = int(color[2])
+            det_msg.dominant_color.g = int(color[1])
+            det_msg.dominant_color.b = int(color[0])
 
-        Returns:
-            List of analysis results as dictionaries
-        """
-        results = []
+            if is_fruit:
+                fruit_array.detections.append(det_msg)
+            else:
+                flower_array.detections.append(det_msg)
 
-        for detection in detections:
-            # Analyze color and ripeness
-            color, color_name, ripeness = self._color_analyzer.analyze(
-                frame, detection.bbox
-            )
-
-            # Estimate relative size
-            size_category, relative_size = self._size_estimator.estimate(detection.bbox)
-
-            results.append(
+            label_text = f"{det.class_name} {det.confidence:.2f}"
+            analyzed_results.append(
                 {
-                    "bbox": {
-                        "x": int(detection.bbox[0]),
-                        "y": int(detection.bbox[1]),
-                        "width": int(detection.bbox[2] - detection.bbox[0]),
-                        "height": int(detection.bbox[3] - detection.bbox[1]),
-                    },
-                    "confidence": round(float(detection.confidence), 3),
-                    "ripeness": ripeness.value,
-                    "size_category": size_category.value,
-                    "relative_size": round(float(relative_size), 4),
-                    "color": {
-                        "r": int(color[2]),
-                        "g": int(color[1]),
-                        "b": int(color[0]),
-                    },
+                    "bbox": det.bbox,
+                    "label": label_text,
+                    "color": self.RIPENESS_COLORS.get(ripeness.value, (0, 255, 0)),
                 }
             )
 
-        return results
+        flower_array.count = len(flower_array.detections)
+        fruit_array.count = len(fruit_array.detections)
 
-    def _publish_detections(self, results: List[Dict[str, Any]], header: Any) -> None:
-        """Publish detection results as JSON."""
-        message = String()
-        message.data = json.dumps(
-            {
-                "header": {
-                    "stamp": {"sec": header.stamp.sec, "nanosec": header.stamp.nanosec},
-                    "frame_id": header.frame_id,
-                },
-                "count": len(results),
-                "detections": results,
-            },
-            separators=(",", ":"),
-        )
+        self._flower_publisher.publish(flower_array)
+        self._fruit_publisher.publish(fruit_array)
 
-        self._detection_publisher.publish(message)
+        # Visualization
+        annotated_rate = self.config_loader.get("runtime").get("annotated_rate_hz", 5.0)
+        now = time.time()
+        if self._publish_annotated_flag and (now - self._last_annotated_time) >= (
+            1.0 / annotated_rate
+        ):
+            self._publish_annotation(cv_image, analyzed_results, header)
+            self._last_annotated_time = now
 
-    def _publish_annotated_image(
-        self, frame: np.ndarray, results: List[Dict[str, Any]], header: Any
-    ) -> None:
-        """Draw detections on frame and publish."""
+    def _publish_annotation(self, frame, results, header):
         annotated = frame.copy()
-
-        for result in results:
-            bbox = result["bbox"]
-            x1, y1 = bbox["x"], bbox["y"]
-            x2, y2 = x1 + bbox["width"], y1 + bbox["height"]
-
-            # Get color based on ripeness
-            ripeness = result["ripeness"]
-            color = self.RIPENESS_COLORS.get(ripeness, (0, 255, 0))
-
-            # Draw bounding box
-            cv2.rectangle(annotated, (x1, y1), (x2, y2), color, 2)
-
-            # Draw label background
-            label = f"{ripeness} ({result['confidence']:.0%})"
-            (label_w, label_h), baseline = cv2.getTextSize(
-                label, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1
-            )
-            cv2.rectangle(
-                annotated,
-                (x1, y1 - label_h - baseline - 5),
-                (x1 + label_w + 5, y1),
-                color,
-                -1,
-            )
-
-            # Draw label text
+        for res in results:
+            x1, y1, x2, y2 = res["bbox"]
+            color = res["color"]
+            label = res["label"]
+            cv2.rectangle(annotated, (int(x1), int(y1)), (int(x2), int(y2)), color, 2)
             cv2.putText(
                 annotated,
                 label,
-                (x1 + 2, y1 - baseline - 2),
+                (int(x1), int(y1) - 10),
                 cv2.FONT_HERSHEY_SIMPLEX,
                 0.5,
-                (255, 255, 255),
-                1,
+                color,
+                2,
             )
 
-        # Convert and publish
-        annotated_msg = self._cv_bridge.cv2_to_imgmsg(annotated, encoding="bgr8")
-        annotated_msg.header = header
-        self._annotated_publisher.publish(annotated_msg)
+        img_msg = self._cv_bridge.cv2_to_imgmsg(annotated, encoding="bgr8")
+        img_msg.header = header
+        self._annotated_publisher.publish(img_msg)
+
+    def destroy_node(self):
+        self._stop_event.set()
+        if self._worker_thread.is_alive():
+            self._worker_thread.join(timeout=1.0)
+        super().destroy_node()
 
 
-def main(args: Optional[List[str]] = None) -> None:
-    """
-    Entry point for the avocadet detector node.
-
-    Args:
-        args: Command-line arguments (passed to rclpy.init)
-    """
+def main(args=None):
     rclpy.init(args=args)
-
-    node = AvocadetDetectorNode()
-
+    node = UnifiedDetectorNode()
     try:
         rclpy.spin(node)
     except KeyboardInterrupt:
-        node.get_logger().info("Shutting down...")
+        pass
     finally:
         node.destroy_node()
         rclpy.shutdown()

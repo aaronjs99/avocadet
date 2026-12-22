@@ -11,9 +11,9 @@ class TestDetection:
 
     def test_detection_properties(self):
         """Test Detection dataclass properties."""
-        from avocadet.detector import Detection
+        from avocadet_lib.detector import Detection
 
-        det = Detection(bbox=(100, 100, 200, 250), confidence=0.85)
+        det = Detection(bbox=(100, 100, 200, 250), confidence=0.85, class_name="avocado")
 
         assert det.center == (150, 175)
         assert det.width == 100
@@ -26,7 +26,7 @@ class TestColorAnalyzer:
 
     def test_ripeness_classification(self):
         """Test that ripeness classification works."""
-        from avocadet.analyzer import ColorAnalyzer, Ripeness
+        from avocadet_lib.analyzer import ColorAnalyzer, Ripeness
 
         analyzer = ColorAnalyzer()
 
@@ -45,7 +45,7 @@ class TestSizeEstimator:
 
     def test_size_categories(self):
         """Test size category classification."""
-        from avocadet.analyzer import SizeEstimator, SizeCategory
+        from avocadet_lib.analyzer import SizeEstimator, SizeCategory
 
         estimator = SizeEstimator(frame_width=1920, frame_height=1080)
 
@@ -61,7 +61,7 @@ class TestSizeEstimator:
 
     def test_frame_size_update(self):
         """Test updating frame dimensions."""
-        from avocadet.analyzer import SizeEstimator
+        from avocadet_lib.analyzer import SizeEstimator
 
         estimator = SizeEstimator()
         estimator.update_frame_size(1280, 720)
@@ -76,8 +76,8 @@ class TestVisualizer:
 
     def test_draw_simple(self):
         """Test simple visualization drawing."""
-        from avocadet.visualizer import Visualizer
-        from avocadet.detector import Detection
+        from avocadet_lib.visualizer import Visualizer
+        from avocadet_lib.detector import Detection
 
         visualizer = Visualizer()
 
@@ -85,7 +85,7 @@ class TestVisualizer:
         frame = np.zeros((480, 640, 3), dtype=np.uint8)
 
         detections = [
-            Detection(bbox=(100, 100, 200, 200), confidence=0.9),
+            Detection(bbox=(100, 100, 200, 200), confidence=0.9, class_name="avocado"),
         ]
 
         result = visualizer.draw_simple(frame, detections, count=1)

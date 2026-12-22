@@ -25,8 +25,10 @@ find_package(geometry_msgs REQUIRED)
 rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/BoundingBox.msg"
   "msg/Color.msg"
-  "msg/AvocadoDetection.msg"
-  "msg/AvocadoDetectionArray.msg"
+  "msg/FlowerDetection.msg"
+  "msg/FlowerDetectionArray.msg"
+  "msg/FruitDetection.msg"
+  "msg/FruitDetectionArray.msg"
   DEPENDENCIES std_msgs
 )
 
@@ -36,14 +38,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
 
 # Install the ROS2 node package
 ament_python_install_package(avocadet_ros)
-
-# Install the core detection library
-install(DIRECTORY
-  src/avocadet_lib
-  DESTINATION lib/python3.8/site-packages
-  PATTERN "*.pyc" EXCLUDE
-  PATTERN "__pycache__" EXCLUDE
-)
+ament_python_install_package(avocadet_lib)
 
 # ============================================================================
 # Executables
@@ -61,6 +56,7 @@ install(PROGRAMS
 
 install(DIRECTORY
   launch
+  config
   DESTINATION share/${PROJECT_NAME}
 )
 

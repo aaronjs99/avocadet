@@ -32,9 +32,14 @@ def generate_launch_description() -> LaunchDescription:
     # Declare launch arguments
     declared_arguments = [
         DeclareLaunchArgument(
+            "config_dir",
+            default_value="",
+            description="Path to configuration directory (defaults to package config/)",
+        ),
+        DeclareLaunchArgument(
             "image_topic",
-            default_value="/camera/image_raw",
-            description="Input camera image topic",
+            default_value="",
+            description="Input camera image topic (empty to use ros_topics.yaml)",
         ),
         DeclareLaunchArgument(
             "model_path",
@@ -42,14 +47,24 @@ def generate_launch_description() -> LaunchDescription:
             description="Path to custom YOLO model weights (empty for default)",
         ),
         DeclareLaunchArgument(
-            "confidence",
-            default_value="0.5",
-            description="Detection confidence threshold (0.0-1.0)",
+            "confidence_threshold",
+            default_value="-1.0",
+            description="Detection confidence threshold (-1.0 to use yaml)",
         ),
         DeclareLaunchArgument(
-            "mode",
-            default_value="hybrid",
-            description="Detection mode: yolo, segment, or hybrid",
+            "backend",
+            default_value="",
+            description="Inference backend (empty to use detector.yaml)",
+        ),
+        DeclareLaunchArgument(
+            "lens_model",
+            default_value="",
+            description="fisheye or pinhole (empty to use geometry.yaml)",
+        ),
+        DeclareLaunchArgument(
+            "rectify_enabled",
+            default_value="false",
+            description="Turn rectification on, also when geometry.yaml has it off",
         ),
         DeclareLaunchArgument(
             "publish_annotated",
@@ -70,10 +85,13 @@ def generate_launch_description() -> LaunchDescription:
         name="avocadet_detector",
         parameters=[
             {
+                "config_dir": LaunchConfiguration("config_dir"),
                 "image_topic": LaunchConfiguration("image_topic"),
                 "model_path": LaunchConfiguration("model_path"),
-                "confidence_threshold": LaunchConfiguration("confidence"),
-                "mode": LaunchConfiguration("mode"),
+                "confidence_threshold": LaunchConfiguration("confidence_threshold"),
+                "backend": LaunchConfiguration("backend"),
+                "lens_model": LaunchConfiguration("lens_model"),
+                "rectify_enabled": LaunchConfiguration("rectify_enabled"),
                 "publish_annotated": LaunchConfiguration("publish_annotated"),
                 "use_sim_time": LaunchConfiguration("use_sim_time"),
             }
@@ -85,8 +103,10 @@ def generate_launch_description() -> LaunchDescription:
     # Log launch configuration
     log_info = LogInfo(
         msg=[
-            "Launching Avocadet detector on topic: ",
+            "Launching Avocadet detector. Image topic override: ",
             LaunchConfiguration("image_topic"),
+            " Config dir: ",
+            LaunchConfiguration("config_dir"),
         ]
     )
 

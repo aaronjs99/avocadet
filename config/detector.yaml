@@ -1,0 +1,21 @@
+# Detector Configuration
+
+# Path to the model weights file (can be absolute or relative to package)
+# Overridden by ROS parameter 'model_path'
+model_path: "models/best.pt"
+
+# Backend to use: "ultralytics", "onnx", "tensorrt"
+backend: "ultralytics"
+
+# Confidence threshold for detections
+confidence_threshold: 0.5
+
+# Device: "auto" (the GPU if there is one), "cpu", "cuda" or "cuda:0"
+device: "auto"
+
+# Input size for the model (width, height)
+input_size: [640, 640]
+
+# Optional class allowlist (empty list means all classes)
+# Filters detections to only: avocado, flower, fruit
+class_allowlist: ["avocado", "flower", "fruit", "avocado fruit", "avocado flower"]
