@@ -80,6 +80,8 @@ class TensorRTBackend(BaseBackend):
         if not self.context:
             raise RuntimeError("TensorRT context not initialized.")
 
-        # TODO: Preprocess image, copy to GPU, execute, copy back, postprocess
-        # This is a scaffold as requested.
-        return []
+        # Inference is not implemented yet: fail loudly instead of reporting no detections
+        raise NotImplementedError(
+            "The TensorRT backend loads engines but cannot run inference yet. "
+            "Use the 'ultralytics' or 'onnx' backend."
+        )

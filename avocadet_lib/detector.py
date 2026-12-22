@@ -97,7 +97,8 @@ class UnifiedDetector:
         if self.backend is None:
             return []
 
-        # Run inference
+        # Run inference with the current threshold (it can change at run time)
+        self.backend.confidence_threshold = self.confidence_threshold
         detections = self.backend.infer(frame)
 
         # Filter by class allowlist if specified in config

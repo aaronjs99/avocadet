@@ -1,4 +1,4 @@
-# Array of flower detections
+# Array of fruit detections
 std_msgs/Header header
-avocadet/FlowerDetection[] detections
+avocadet/FruitDetection[] detections
 uint32 count

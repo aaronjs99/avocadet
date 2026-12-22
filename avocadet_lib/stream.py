@@ -162,6 +162,7 @@ class LivestreamProcessor:
             model_path=final_model_path,
             confidence_threshold=final_conf,
             backend=final_backend,
+            device=det_config.get("device", "auto"),
             config=self.config,
         )
         self.color_analyzer = ColorAnalyzer()

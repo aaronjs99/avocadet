@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
 Flower ROS2 Detector Node
@@ -65,8 +66,10 @@ class UnifiedDetectorNode(Node):
         # 2. Load Configuration
         config_dir = self.get_parameter("config_dir").value
         if not config_dir:
-            # Fallback to current working directory 'config' if not specified
-            config_dir = os.path.join(os.getcwd(), "config")
+            # Default to the installed package configuration
+            from ament_index_python.packages import get_package_share_directory
+
+            config_dir = os.path.join(get_package_share_directory("avocadet"), "config")
 
         self.get_logger().info(f"Loading configuration from: {config_dir}")
         self.config_loader = ConfigLoader(config_dir)
@@ -157,7 +160,9 @@ class UnifiedDetectorNode(Node):
         # Update topic config if provided
         img_topic = self.get_parameter("image_topic").value
         if img_topic:
-            self.config_loader.update("ros_topics", "subscribe", {"image": img_topic})
+            subscribe = dict(self.config_loader.get("ros_topics").get("subscribe", {}))
+            subscribe["image"] = img_topic
+            self.config_loader.update("ros_topics", "subscribe", subscribe)
 
     def _setup_publishers_and_subscribers(self) -> None:
         """Initialize ROS publishers and subscribers."""
@@ -339,10 +344,10 @@ class UnifiedDetectorNode(Node):
             det_msg.relative_size = float(rel_size)
 
             det_msg.bbox = BoundingBox()
-            det_msg.bbox.x = int(det.bbox[0])
-            det_msg.bbox.y = int(det.bbox[1])
-            det_msg.bbox.width = int(det.width)
-            det_msg.bbox.height = int(det.height)
+            det_msg.bbox.x = float(det.bbox[0])
+            det_msg.bbox.y = float(det.bbox[1])
+            det_msg.bbox.width = float(det.width)
+            det_msg.bbox.height = float(det.height)
 
             det_msg.dominant_color = Color()
             det_msg.dominant_color.r = int(color[2])
