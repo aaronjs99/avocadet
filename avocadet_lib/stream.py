@@ -81,6 +81,8 @@ class ThreadedVideoCapture:
                 # But if read fails (end of file), we should probably stop or flag it.
                 if not self.cap.isOpened():
                     self.running = False
+                # A source that is open but silent would otherwise use a whole core
+                time.sleep(0.01)
 
             # small sleep to prevent CPU hogging if capture is fast,
             # but we want low latency so keep it minimal or 0.
