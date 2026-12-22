@@ -6,7 +6,6 @@ from .base import BaseBackend, Detection
 try:
     import tensorrt as trt
     import pycuda.driver as cuda
-    import pycuda.autoinit
 
     TRT_AVAILABLE = True
 except ImportError:
@@ -28,6 +27,8 @@ class TensorRTBackend(BaseBackend):
             raise ImportError(
                 "TensorRT or pycuda not installed. Cannot use TensorRT backend."
             )
+        # Opens the GPU on import, so only once this backend is the one in use
+        import pycuda.autoinit
 
         self.logger = trt.Logger(trt.Logger.WARNING)
         self.runtime = trt.Runtime(self.logger)

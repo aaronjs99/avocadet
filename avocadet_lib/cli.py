@@ -28,15 +28,19 @@ Examples:
     )
 
     parser.add_argument(
-        "--model", "-m", default=None, help="Path to custom YOLO model weights"
+        "--config-dir", default="config", help="Path to config directory"
+    )
+
+    parser.add_argument(
+        "--model", "-m", default=None, help="Model weights (overrides config)"
     )
 
     parser.add_argument(
         "--confidence",
         "-c",
         type=float,
-        default=0.5,
-        help="Minimum confidence threshold (0.0-1.0)",
+        default=None,
+        help="Minimum confidence threshold, 0.0-1.0 (overrides config)",
     )
 
     parser.add_argument(
@@ -63,6 +67,7 @@ Examples:
         pass  # Keep as string (file path or URL)
 
     # Import here to avoid slow startup for help text
+    from .config_loader import ConfigLoader
     from .stream import LivestreamProcessor
 
     # Create and run processor
@@ -71,6 +76,7 @@ Examples:
         model_path=args.model,
         confidence_threshold=args.confidence,
         process_every_n_frames=args.skip_frames,
+        config=ConfigLoader(args.config_dir).config,
     )
 
     try:

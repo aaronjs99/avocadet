@@ -156,6 +156,10 @@ class UnifiedDetectorNode(Node):
 
         if self.get_parameter("tiling_enabled").value:
             self.config_loader.update("tiling", "tiling_enabled", True)
+        if self.config_loader.get("tiling", "tiling_enabled"):
+            raise NotImplementedError(
+                "Tiled inference is not implemented yet. Set tiling_enabled to false."
+            )
 
         # Update topic config if provided
         img_topic = self.get_parameter("image_topic").value
@@ -261,7 +265,6 @@ class UnifiedDetectorNode(Node):
 
             # Pipeline Decision
             geo_config = self.config_loader.get("geometry")
-            tiling_config = self.config_loader.get("tiling")
 
             detections = []
 
@@ -271,11 +274,8 @@ class UnifiedDetectorNode(Node):
             ):
                 cv_image = self.geometry_manager.rectify(cv_image)
 
-            # 2. Tiling or Standard Inference
-            if tiling_config.get("tiling_enabled"):
-                detections = self._run_tiled_inference(cv_image, tiling_config)
-            else:
-                detections = self._detector.detect(cv_image)
+            # 2. Inference
+            detections = self._detector.detect(cv_image)
 
             inference_time = time.time() - start_time
 
@@ -284,32 +284,6 @@ class UnifiedDetectorNode(Node):
 
         except Exception as e:
             self.get_logger().error(f"Error in processing loop: {e}")
-
-    def _run_tiled_inference(self, image, config):
-        """Runs inference on tiles and merges results."""
-        rows, cols = config.get("grid", [2, 2])
-        overlap = config.get("overlap_px", 0)
-        iou_thresh = config.get("merge_iou_threshold", 0.5)
-
-        h, w = image.shape[:2]
-        tile_h = h // rows
-        tile_w = w // cols
-
-        all_detections = []
-
-        # Simple sliding window approach logic
-        # For simplicity, just splitting grid with overlap
-        # Valid implementation requires careful coordinate logic
-
-        step_x = tile_w - overlap // 2  # approx
-        step_y = tile_h - overlap // 2
-
-        # TODO: Implement full tiling logic with proper overlap handling
-        # For now, fallback to full frame to avoid broken code without robust tiling utils
-        # User requested implementation, so we do a basic grid
-
-        # Placeholder for real tiling loop
-        return self._detector.detect(image)
 
     def _publish_results(self, header, detections, cv_image):
         flower_array = FlowerDetectionArray()

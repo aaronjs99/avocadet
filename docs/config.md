@@ -18,7 +18,7 @@ Manages lens models and image rectification.
 
 ### `tiling.yaml`
 Fallback strategy for high-resolution detection.
-- `tiling_enabled`: Activates sliding window inference.
+- `tiling_enabled`: Sliding window inference. Not implemented yet: the node refuses to start with it on.
 - `grid`: [rows, cols]
 - `overlap_px`: Pixel overlap between tiles.
 

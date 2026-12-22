@@ -56,6 +56,7 @@ class ThreadedVideoCapture:
         self.lock = threading.Lock()
         self.latest_frame = None
         self.ret = False
+        self.unread = False
         self.running = False
         self.thread = None
 
@@ -73,6 +74,7 @@ class ThreadedVideoCapture:
             with self.lock:
                 self.latest_frame = frame
                 self.ret = ret
+                self.unread = ret
             if not ret:
                 # Keep trying or stop? For files, we might want to stop or loop.
                 # For now, let the main loop handle 'not ret' by checking isOpened
@@ -85,7 +87,11 @@ class ThreadedVideoCapture:
             # time.sleep(0.001)
 
     def read(self):
+        """Return the newest frame once; (False, None) until the next one arrives."""
         with self.lock:
+            if not self.unread:
+                return False, None
+            self.unread = False
             return self.ret, self.latest_frame
 
     def stop(self):
