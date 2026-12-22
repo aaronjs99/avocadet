@@ -43,7 +43,7 @@ dev = [
 ]
 
 [project.scripts]
-avocadet = "avocadet.cli:main"
+avocadet = "avocadet_lib.cli:main"
 
 [tool.setuptools.packages.find]
-where = ["src"]
+include = ["avocadet_lib*"]

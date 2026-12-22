@@ -181,7 +181,7 @@ class UnifiedDetectorNode(Node):
             CameraInfo,
             topics["subscribe"].get("camera_info", "/camera/camera_info"),
             self._camera_info_callback,
-            10,
+            sensor_qos,
         )
 
         # Publishers

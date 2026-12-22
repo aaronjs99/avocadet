@@ -16,6 +16,7 @@ License:
 
 from dataclasses import dataclass
 from typing import Callable, Optional, Union, List
+import os
 import time
 import threading
 import cv2
@@ -393,8 +394,11 @@ class LivestreamProcessor:
                 elif key == ord("s"):
                     # Save screenshot
                     filename = f"data/avocadet_screenshot_{int(time.time())}.png"
-                    cv2.imwrite(filename, annotated_frame)
-                    print(f"Screenshot saved: {filename}")
+                    os.makedirs(os.path.dirname(filename), exist_ok=True)
+                    if cv2.imwrite(filename, annotated_frame):
+                        print(f"Screenshot saved: {filename}")
+                    else:
+                        print(f"Error: could not save {filename}")
                 elif key == ord("f"):
                     # Toggle fullscreen
                     cv2.setWindowProperty(

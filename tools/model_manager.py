@@ -59,6 +59,9 @@ def set_best(filename):
         return
 
     symlink_path = MODELS_DIR / SYMLINK_NAME
+    if Path(os.path.abspath(target_path)) == Path(os.path.abspath(symlink_path)):
+        print(f"Error: '{SYMLINK_NAME}' is the link itself. Name the weights file it should point to.")
+        return
 
     # Remove existing symlink or file
     if symlink_path.exists() or symlink_path.is_symlink():

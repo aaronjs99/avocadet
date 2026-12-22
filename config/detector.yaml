@@ -10,8 +10,8 @@ backend: "ultralytics"
 # Confidence threshold for detections
 confidence_threshold: 0.5
 
-# Device: "cpu", "cuda", or index e.g. "0"
-device: "0"
+# Device: "auto" (the GPU if there is one), "cpu", "cuda" or "cuda:0"
+device: "auto"
 
 # Input size for the model (width, height)
 input_size: [640, 640]
